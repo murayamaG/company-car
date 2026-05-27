@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>社用車予約管理システム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .cell-hover:hover { background-color: #f3f4f6; }
+        table { table-layout: fixed; width: 100%; }
+        .calendar-grid { font-size: 0.9rem; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 md:p-8">
+    <div class="max-w-6xl mx-auto flex flex-col md:flex-row gap-8">
+        <!-- Sidebar -->
+        <div class="w-full md:w-72 flex-shrink-0 flex flex-col gap-6">
+            <!-- Date Display -->
+            <div id="sideDateDisplay" class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                <div id="sideDate" class="text-xl font-black text-gray-800 tracking-tight"></div>
+            </div>
+
+            <!-- Calendar -->
+            <div id="calendarContainer" class="bg-white p-3 rounded-xl shadow-sm border border-gray-200">
+                <div id="calendarHeader" class="flex justify-between items-center mb-2 font-bold text-gray-700 text-sm">
+                    <button onclick="changeCalendarMonth(-1)" class="hover:bg-gray-100 p-1 rounded">◀</button>
+                    <span id="calendarTitle"></span>
+                    <button onclick="changeCalendarMonth(1)" class="hover:bg-gray-100 p-1 rounded">▶</button>
+                </div>
+                <div id="calendarGrid" class="grid grid-cols-7 text-center gap-1 calendar-grid"></div>
+            </div>
+            
+            <!-- License Table -->
+            <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+                <h2 class="text-xs font-bold text-gray-700 mb-2">普通免許によるトラックの運転条件</h2>
+                <table class="text-[10px] w-full border-collapse">
+                    <thead class="bg-gray-100">
+                        <tr>
+                            <th class="p-1 border border-gray-200">取得年月日</th>
+                            <th class="p-1 border border-gray-200">総重量</th>
+                            <th class="p-1 border border-gray-200">積載量</th>
+                            <th class="p-1 border border-gray-200">可否</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td class="p-1 border border-gray-200 text-center">〜2007/6/1</td><td class="p-1 border border-gray-200 text-center">8t未</td><td class="p-1 border border-gray-200 text-center">5t未</td><td class="p-1 border border-gray-200 text-center font-bold">〇</td></tr>
+                        <tr><td class="p-1 border border-gray-200 text-center">2007/6/2〜</td><td class="p-1 border border-gray-200 text-center">5t未</td><td class="p-1 border border-gray-200 text-center">3t未</td><td class="p-1 border border-gray-200 text-center font-bold">×</td></tr>
+                        <tr><td class="p-1 border border-gray-200 text-center">2017/3/12〜</td><td class="p-1 border border-gray-200 text-center">3.5t未</td><td class="p-1 border border-gray-200 text-center">2t未</td><td class="p-1 border border-gray-200 text-center font-bold">×</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="flex-1">
+            <header class="mb-6">
+                <h1 class="text-2xl font-bold text-gray-800 mb-2">社用車予約管理システム</h1>
+            </header>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 md:p-6 mb-8">
+                <div class="flex flex-wrap items-center justify-between mb-6 gap-4">
+                    <div class="flex items-center gap-2">
+                        <button onclick="changeDate(-1)" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 rounded-lg font-bold">◀ 前日</button>
+                        <button onclick="resetToToday()" class="px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-bold">今日に戻る</button>
+                        <button onclick="changeDate(1)" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 rounded-lg font-bold">翌日 ▶</button>
+                    </div>
+                    <div class="text-sm text-gray-500" id="statusMessage">※通信中...</div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="border-collapse border border-gray-200">
+                        <thead>
+                            <tr class="bg-gray-100" id="tableHeader">
+                                <th class="p-3 border border-gray-200 w-20">時間</th>
+                            </tr>
+                        </thead>
+                        <tbody id="scheduleTableBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modal -->
+    <div id="modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-xl">
+            <h2 id="modalTitle" class="text-lg font-bold mb-4">予約入力</h2>
+            <div id="formContainer">
+                <div class="mb-2">
+                    <label class="block text-sm text-gray-600 mb-1">開始時間</label>
+                    <select id="startTimeInput" class="w-full p-2 border rounded-lg bg-white"></select>
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm text-gray-600 mb-1">履歴から選択</label>
+                    <select id="historySelect" onchange="loadFromHistory()" class="w-full p-2 border rounded-lg bg-gray-50 text-sm mb-2">
+                        <option value="">-- 履歴を選択 --</option>
+                    </select>
+                </div>
+
+                <input type="text" id="nameInput" placeholder="氏名" class="w-full p-2 mb-2 border rounded-lg text-lg">
+                <input type="text" id="destInput" placeholder="行き先" class="w-full p-2 mb-2 border rounded-lg text-lg">
+                
+                <label class="block text-sm text-gray-600 mb-1">終了時間</label>
+                <select id="endTimeInput" class="w-full p-2 mb-4 border rounded-lg"></select>
+                
+                <div class="flex gap-2">
+                    <button onclick="saveReservation()" class="flex-1 bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700">保存</button>
+                    <button onclick="closeModal()" class="flex-1 bg-gray-200 py-2 rounded-lg font-semibold hover:bg-gray-300">閉じる</button>
+                </div>
+            </div>
+            <div id="viewContainer" class="hidden">
+                <p id="viewName" class="font-bold text-3xl mb-1"></p>
+                <p id="viewDest" class="mb-4 text-gray-600 text-xl"></p>
+                <div class="flex gap-2">
+                    <button onclick="enterEditMode()" class="flex-1 bg-yellow-500 text-white py-2 rounded-lg font-semibold hover:bg-yellow-600">編集</button>
+                    <button onclick="deleteReservation()" class="flex-1 bg-red-50 text-red-600 py-2 rounded-lg font-semibold hover:bg-red-100">削除</button>
+                </div>
+                <button onclick="closeModal()" class="w-full mt-2 text-gray-500 text-sm">閉じる</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, collection, onSnapshot, setDoc, deleteDoc, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyC16GeAg27ZzFErhJysjywJ5XxxQs7Nf54",
+            authDomain: "room-app-c7d42.firebaseapp.com",
+            projectId: "room-app-c7d42",
+            storageBucket: "room-app-c7d42.firebasestorage.app",
+            messagingSenderId: "532651137324",
+            appId: "1:532651137324:web:13b4c0729de873e1a17489"
+        };
+        const appId = 'room-app-c7d42';
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+
+        const vehicles = [
+            { name: 'デミオ', icon: '🚗' },
+            { name: 'フィールダー', icon: '🚙' },
+            { name: 'セレナ', icon: '🚐' },
+            { name: 'トラック', icon: '🚚' }
+        ];
+
+        const hours = Array.from({length: 10}, (_, i) => `${8+i}:00`);
+        let currentRes = {};
+        let history = [];
+        let selectedKey = '';
+        let isEditing = false;
+        let selectedDate = getTodayString();
+        let calendarYear = new Date().getFullYear();
+        let calendarMonth = new Date().getMonth() + 1;
+
+        const sideDate = document.getElementById('sideDate');
+        const scheduleTableBody = document.getElementById('scheduleTableBody');
+        const tableHeader = document.getElementById('tableHeader');
+        const modal = document.getElementById('modal');
+        const statusMessage = document.getElementById('statusMessage');
+
+        signInAnonymously(auth).then(() => {
+            onSnapshot(query(collection(db, 'artifacts', appId, 'public', 'data', 'reservations')), (snapshot) => {
+                currentRes = {};
+                snapshot.forEach(doc => { currentRes[doc.id] = doc.data(); });
+                render();
+            });
+
+            onSnapshot(query(collection(db, 'artifacts', appId, 'public', 'data', 'history')), (snapshot) => {
+                history = [];
+                snapshot.forEach(doc => { history.push(doc.data()); });
+                renderHistoryList();
+            });
+        });
+
+        vehicles.forEach(v => {
+            const th = document.createElement('th');
+            th.className = `p-3 border border-gray-200`;
+            th.innerHTML = `${v.icon} ${v.name}`;
+            tableHeader.appendChild(th);
+        });
+
+        function getTodayString() {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function render() {
+            updateDisplay();
+            scheduleTableBody.innerHTML = '';
+            const today = getTodayString();
+            const isPast = selectedDate < today;
+            const d = new Date(selectedDate);
+            const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+            statusMessage.innerText = isPast ? "※過去の予約不可" : "※予約/削除可能";
+
+            hours.forEach(time => {
+                const tr = document.createElement('tr');
+                if (isWeekend) tr.classList.add('bg-gray-100');
+                tr.innerHTML = `<td class="p-3 border border-gray-200 font-bold ${isWeekend ? 'bg-gray-200' : 'bg-gray-50'} text-center">${time}</td>`;
+                vehicles.forEach(v => {
+                    const occupier = getOccupier(selectedDate, time, v.name);
+                    const td = document.createElement('td');
+                    td.className = `p-3 border border-gray-200 h-20 ${isPast ? 'bg-gray-100' : 'cursor-pointer cell-hover'}`;
+                    if (occupier) {
+                        td.className += " bg-blue-100";
+                        td.innerHTML = occupier.isOrigin 
+                            ? `<div class="text-lg font-bold text-blue-900">${occupier.name}</div><div class="text-sm text-blue-600">${occupier.dest}</div>` 
+                            : `<div class="text-xs text-blue-400 italic">利用中</div>`;
+                    }
+                    if (!isPast) td.onclick = () => openModal(selectedDate, time, v.name);
+                    tr.appendChild(td);
+                });
+                scheduleTableBody.appendChild(tr);
+            });
+        }
+
+        function getOccupier(date, time, vehicle) {
+            if (!currentRes[date]) return null;
+            for (let t of hours) {
+                const data = currentRes[date][`${t}-${vehicle}`];
+                if (data) {
+                    const startIndex = hours.indexOf(t);
+                    const currentIndex = hours.indexOf(time);
+                    if (currentIndex >= startIndex && currentIndex < startIndex + parseInt(data.duration)) {
+                        return { ...data, isOrigin: t === time, startTime: t };
+                    }
+                }
+            }
+            return null;
+        }
+
+        window.changeCalendarMonth = (delta) => {
+            calendarMonth += delta;
+            if (calendarMonth > 12) { calendarMonth = 1; calendarYear++; }
+            if (calendarMonth < 1) { calendarMonth = 12; calendarYear--; }
+            render();
+        };
+        window.changeDate = (days) => {
+            const [y, m, d] = selectedDate.split('-').map(Number);
+            const dateObj = new Date(y, m - 1, d + days);
+            selectedDate = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+            calendarYear = dateObj.getFullYear();
+            calendarMonth = dateObj.getMonth() + 1;
+            render();
+        };
+        window.resetToToday = () => {
+            selectedDate = getTodayString();
+            calendarYear = new Date().getFullYear();
+            calendarMonth = new Date().getMonth() + 1;
+            render();
+        };
+        window.openModal = (date, time, vehicle) => {
+            const occupier = getOccupier(date, time, vehicle);
+            if (occupier && occupier.isOrigin) {
+                selectedKey = `${date}|${occupier.startTime}|${vehicle}`;
+                document.getElementById('formContainer').classList.add('hidden');
+                document.getElementById('viewContainer').classList.remove('hidden');
+                document.getElementById('viewName').innerText = occupier.name;
+                document.getElementById('viewDest').innerText = occupier.dest;
+                document.getElementById('modalTitle').innerText = `${occupier.startTime} ${vehicle}`;
+            } else if (occupier) {
+                openModal(date, occupier.startTime, vehicle);
+                return;
+            } else {
+                isEditing = false;
+                selectedKey = `${date}|${time}|${vehicle}`;
+                setupForm(time, '', '', 1);
+                document.getElementById('formContainer').classList.remove('hidden');
+                document.getElementById('viewContainer').classList.add('hidden');
+                document.getElementById('modalTitle').innerText = `${time} ${vehicle} 予約`;
+            }
+            modal.classList.remove('hidden');
+        };
+        window.setupForm = (time, name, dest, duration) => {
+            const startTimeInput = document.getElementById('startTimeInput');
+            const endTimeInput = document.getElementById('endTimeInput');
+            startTimeInput.innerHTML = '';
+            hours.forEach(h => {
+                const opt = document.createElement('option');
+                opt.value = h; opt.innerText = h;
+                if (h === time) opt.selected = true;
+                startTimeInput.appendChild(opt);
+            });
+            document.getElementById('nameInput').value = name;
+            document.getElementById('destInput').value = dest;
+            
+            const updateEndTime = () => {
+                const startIndex = hours.indexOf(startTimeInput.value);
+                endTimeInput.innerHTML = '';
+                for (let i = startIndex + 1; i <= hours.length; i++) {
+                    const opt = document.createElement('option');
+                    opt.value = i - startIndex;
+                    opt.innerText = (i === hours.length) ? "17:00" : hours[i];
+                    if (opt.value == (duration || 1)) opt.selected = true;
+                    endTimeInput.appendChild(opt);
+                }
+            };
+            updateEndTime();
+            startTimeInput.onchange = updateEndTime;
+        };
+        window.saveReservation = async () => {
+            const [date, oldTime, vehicle] = selectedKey.split('|');
+            const newTime = document.getElementById('startTimeInput').value;
+            const name = document.getElementById('nameInput').value;
+            const dest = document.getElementById('destInput').value;
+            const duration = parseInt(document.getElementById('endTimeInput').value);
+            if (!name || !dest) return;
+
+            const histId = `${name}-${dest}`;
+            await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'history', histId), { name, dest }, { merge: true });
+
+            if (isEditing) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'reservations', date, 'v', oldTime + '-' + vehicle));
+            
+            const ref = doc(db, 'artifacts', appId, 'public', 'data', 'reservations', date);
+            const newData = { ... (currentRes[date] || {}), [`${newTime}-${vehicle}`]: { name, dest, duration } };
+            await setDoc(ref, newData, { merge: true });
+            closeModal();
+        };
+        window.deleteReservation = async () => {
+            const [date, time, vehicle] = selectedKey.split('|');
+            const ref = doc(db, 'artifacts', appId, 'public', 'data', 'reservations', date);
+            const newData = { ...currentRes[date] };
+            delete newData[`${time}-${vehicle}`];
+            await setDoc(ref, newData);
+            closeModal();
+        };
+        window.loadFromHistory = () => {
+            const val = document.getElementById('historySelect').value;
+            if(!val) return;
+            const h = history[val];
+            document.getElementById('nameInput').value = h.name;
+            document.getElementById('destInput').value = h.dest;
+        };
+        window.renderHistoryList = () => {
+            const select = document.getElementById('historySelect');
+            select.innerHTML = '<option value="">-- 履歴を選択 --</option>';
+            history.forEach((h, i) => {
+                const opt = document.createElement('option');
+                opt.value = i; opt.innerText = `${h.name} - ${h.dest}`;
+                select.appendChild(opt);
+            });
+        };
+        window.closeModal = () => modal.classList.add('hidden');
+        window.enterEditMode = () => {
+            const [date, time, vehicle] = selectedKey.split('|');
+            const data = currentRes[date][`${time}-${vehicle}`];
+            isEditing = true;
+            setupForm(time, data.name, data.dest, data.duration);
+            document.getElementById('formContainer').classList.remove('hidden');
+            document.getElementById('viewContainer').classList.add('hidden');
+        };
+
+        function updateDisplay() {
+            const [y, m, d] = selectedDate.split('-').map(Number);
+            sideDate.innerText = `${y}年 ${m}月 ${d}日`;
+            renderCalendar();
+        }
+
+        function renderCalendar() {
+            const header = document.getElementById('calendarTitle');
+            const grid = document.getElementById('calendarGrid');
+            header.innerText = `${calendarYear}年 ${calendarMonth}月`;
+            grid.innerHTML = '';
+            ['日','月','火','水','木','金','土'].forEach(day => {
+                const div = document.createElement('div');
+                div.innerText = day;
+                div.className = "text-gray-400 font-bold text-xs";
+                if(day === '日') div.classList.add('text-red-500');
+                if(day === '土') div.classList.add('text-yellow-600');
+                grid.appendChild(div);
+            });
+            const firstDay = new Date(calendarYear, calendarMonth - 1, 1).getDay();
+            const lastDay = new Date(calendarYear, calendarMonth, 0).getDate();
+            for(let i=0; i<firstDay; i++) grid.appendChild(document.createElement('div'));
+            for(let i=1; i<=lastDay; i++) {
+                const dateStr = `${calendarYear}-${String(calendarMonth).padStart(2,'0')}-${String(i).padStart(2,'0')}`;
+                const div = document.createElement('div');
+                div.innerText = i;
+                div.className = "p-1 rounded cursor-pointer hover:bg-blue-100 text-xs text-center";
+                if(dateStr === selectedDate) div.className += " bg-blue-500 text-white font-bold";
+                else if(dateStr === getTodayString()) div.className += " bg-blue-100 text-blue-800 font-bold";
+                div.onclick = () => { selectedDate = dateStr; render(); };
+                grid.appendChild(div);
+            }
+        }
+    </script>
+</body>
+</html>
